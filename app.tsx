@@ -580,7 +580,6 @@ function BotGroupRow({
       const subtree = subtreeByRoot.get(root.id) ?? [root];
       const keepActive = subtree.some(
         (t) =>
-          t.id === activeThreadId ||
           isThreadBusy(t) ||
           t.isPinned ||
           t.isUnread ||
@@ -603,7 +602,15 @@ function BotGroupRow({
       }
     }
     return { activeRoots: active, settledRoots: settledList };
-  }, [roots, childrenByParent, activeThreadId, settledThreadMap, threadBotByThreadId, settings]);
+  }, [roots, childrenByParent, settledThreadMap, threadBotByThreadId, settings]);
+
+  // Reveal the selection in place. Viewing a settled conversation doesn't wake it.
+  const selectionInSettled = settledRoots.some(
+    (root) => root.id === activeThreadId || activeAncestors.has(root.id),
+  );
+  useEffect(() => {
+    if (selectionInSettled) setShowSettledThreads(true);
+  }, [activeThreadId, selectionInSettled]);
 
   const handleMoveThread = useCallback(
     (threadId: string, direction: "top" | "up" | "down") => {
