@@ -168,7 +168,7 @@ export function BotEditorDialog({
         await onUpdateBot({
           kind: initialBot.kind,
           botId: initialBot.id,
-          projectId: initialBot.projectId,
+          ...(initialBot.projectId ? { projectId: initialBot.projectId } : {}),
           name: trimmedName,
           role: role.trim(),
           avatar,
