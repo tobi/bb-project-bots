@@ -171,7 +171,52 @@ function extractQueuedMessageText(
   return parts.join("\n").trim();
 }
 
-export async function listAllBots(bb: BbPluginApi, store: BotStore): Promise<ListedBot[]> {
+type ListedThread = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["list"]>>[number];
+const PATHS_PER_REQUEST = 200; // BB's hosts.pathsExist limit
+
+// A worktree can be removed outside BB while its environment still reports "ready".
+async function unavailableWorkspaces(bb: BbPluginApi, threads: ListedThread[]): Promise<Set<string>> {
+  const unavailable = new Set<string>();
+  const byHost = new Map<string, Map<string, string[]>>();
+  for (const thread of threads) {
+    const { environmentHostId: hostId, environmentPath: path, environmentHostLifecycle, environmentStatus } = thread;
+    if (environmentHostLifecycle === "removed" || environmentHostLifecycle === "removing" || environmentStatus === "destroyed") {
+      unavailable.add(thread.id);
+      continue;
+    }
+    if (!hostId || !path || environmentStatus !== "ready") continue;
+    const paths = byHost.get(hostId) ?? new Map<string, string[]>();
+    const ids = paths.get(path) ?? [];
+    ids.push(thread.id);
+    paths.set(path, ids);
+    byHost.set(hostId, paths);
+  }
+
+  await Promise.all([...byHost].map(async ([hostId, threadsByPath]) => {
+    const paths = [...threadsByPath.keys()];
+    for (let i = 0; i < paths.length; i += PATHS_PER_REQUEST) {
+      const batch = paths.slice(i, i + PATHS_PER_REQUEST);
+      try {
+        const { existence } = await bb.sdk.hosts.pathsExist({ hostId, paths: batch, signal: AbortSignal.timeout(2000) });
+        for (const path of batch) {
+          if (existence[path] === false) {
+            for (const id of threadsByPath.get(path)!) unavailable.add(id);
+          }
+        }
+      } catch {
+        // An offline host or a timeout leaves the existing routing preference intact.
+        break;
+      }
+    }
+  }));
+  return unavailable;
+}
+
+export async function listAllBots(
+  bb: BbPluginApi,
+  store: BotStore,
+  options: { onlyBotId?: string; skipPathChecks?: boolean } = {},
+): Promise<ListedBot[]> {
   const [projects, threads, allQueued] = await Promise.all([
     listStandardProjects(bb),
     bb.sdk.threads.list({ archived: false, limit: 500 }),
@@ -213,15 +258,19 @@ export async function listAllBots(bb: BbPluginApi, store: BotStore): Promise<Lis
     }
   }
 
-  const summarize = (bot: BotRecord): ListedBot => {
+  const bots = [...coordinators, ...projectBots.map((entry) => entry.bot), ...threadBots]
+    .filter((bot) => !options.onlyBotId || bot.id === options.onlyBotId);
+  const candidates = bots.flatMap((bot) => bot.kind === "thread" ? [] : threadsByBot.get(bot.id) ?? []);
+  const unavailable = options.skipPathChecks ? new Set<string>() : await unavailableWorkspaces(bb, candidates);
+
+  return bots.map((bot): ListedBot => {
     const botThreads = (threadsByBot.get(bot.id) ?? []).sort((a, b) => b.updatedAt - a.updatedAt);
+    const routable = botThreads.filter((t) => !unavailable.has(t.id));
     const remembered = store.lastViewedThreadId(bot.id);
     const defaultThreadId =
       bot.kind === "thread"
         ? bot.threadId ?? null
-        : (remembered && botThreads.some((t) => t.id === remembered) ? remembered : null) ??
-          botThreads[0]?.id ??
-          null;
+        : (routable.find((t) => t.id === remembered) ?? routable[0])?.id ?? null;
     const status: ListedBot["status"] = botThreads.some((t) => t.status === "active" || t.status === "starting")
       ? "working"
       : "idle";
@@ -241,13 +290,7 @@ export async function listAllBots(bb: BbPluginApi, store: BotStore): Promise<Lis
       defaultThreadId,
       queuedFollowUpsCount,
     };
-  };
-
-  return [
-    ...coordinators.map(summarize),
-    ...projectBots.map((entry) => summarize(entry.bot)),
-    ...threadBots.map(summarize),
-  ];
+  });
 }
 
 export async function inspectBot(
@@ -510,8 +553,7 @@ export async function sendBotMessage(
 
   // 2. Find an existing thread unless newThread was requested
   if (!params.newThread) {
-    const allBots = await listAllBots(bb, store);
-    const listed = allBots.find((b) => b.id === targetBot.id);
+    const [listed] = await listAllBots(bb, store, { onlyBotId: targetBot.id });
     if (listed?.defaultThreadId) {
       await bb.sdk.threads.send({
         threadId: listed.defaultThreadId,

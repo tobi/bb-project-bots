@@ -600,7 +600,7 @@ export function createProjectBotsServer(options?: { rootDir?: string }) {
       async search({ trigger, query, projectId }) {
         if (trigger !== "@") return [];
         const needle = query.trim().toLowerCase();
-        const bots = await listAllBots(bb, store);
+        const bots = await listAllBots(bb, store, { skipPathChecks: true });
         const items: Array<{ id: string; title: string; subtitle: string; icon: string }> = [];
 
         if (projectId) {
@@ -658,7 +658,7 @@ export function createProjectBotsServer(options?: { rootDir?: string }) {
             ].join("\n"),
           };
         }
-        const bots = await listAllBots(bb, store);
+        const bots = await listAllBots(bb, store, { skipPathChecks: true });
         const bot = bots.find((b) => b.id === itemId);
         if (!bot) throw new Error(`Bot ${itemId} not found.`);
         return {

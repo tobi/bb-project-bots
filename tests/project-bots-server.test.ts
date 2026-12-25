@@ -520,6 +520,75 @@ describe("bb-project-bots server", () => {
     expect(inspectRes.threads[0]!.queuedFollowUps[0]!.state).toBe("queued");
   });
 
+  function workspaceThread(id: string, projectId: string, path: string, hostId = "host_1", updatedAt = 0) {
+    return {
+      ...makeThreadResponse({ id, projectId, updatedAt }),
+      environmentHostId: hostId,
+      environmentPath: path,
+      environmentStatus: "ready",
+    };
+  }
+
+  it("skips a last-viewed thread whose workspace vanished on its host", async () => {
+    const { alpha, threads, host, sendMock, spawnMock } = await setup();
+    threads.set("thr_stale", workspaceThread("thr_stale", alpha.id, "/work/alpha", "host_1", 20));
+    threads.set("thr_live", workspaceThread("thr_live", alpha.id, "/work/alpha", "host_2", 10));
+    await host.harness.behavior.callRpc("conversation_viewed", { threadId: "thr_stale" });
+    host.harness.sdk.stub("hosts.pathsExist", async ({ hostId }: { hostId: string }) => ({
+      existence: { "/work/alpha": hostId === "host_2" },
+    }));
+
+    const list = await host.harness.behavior.runCli(["list", "--json"]);
+    expect(JSON.parse(list.stdout!).bots).toContainEqual(
+      expect.objectContaining({ projectId: alpha.id, defaultThreadId: "thr_live" }),
+    );
+    const result = await host.harness.behavior.callRpc("deliver_message", { target: alpha.id, message: "Hello" });
+    expect(result).toMatchObject({ threadId: "thr_live", spawned: false });
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ threadId: "thr_live" }));
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it("starts a fresh conversation when all candidate workspaces are gone", async () => {
+    const { alpha, threads, host, sendMock, spawnMock } = await setup();
+    threads.set("thr_stale", workspaceThread("thr_stale", alpha.id, "/gone"));
+    const removed = { ...workspaceThread("thr_removed", alpha.id, "/still-on-disk"), environmentHostLifecycle: "removed" };
+    threads.set(removed.id, removed);
+    host.harness.sdk.stub("hosts.pathsExist", async () => ({ existence: { "/gone": false } }));
+    const result = await host.harness.behavior.callRpc("deliver_message", { target: alpha.id, message: "Hello" });
+    expect(result).toMatchObject({ spawned: true });
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the remembered thread on an inconclusive path check", async () => {
+    const { alpha, threads, host, sendMock, spawnMock } = await setup();
+    threads.set("thr_old", workspaceThread("thr_old", alpha.id, "/work/alpha"));
+    threads.set("thr_recent", makeThreadResponse({ id: "thr_recent", projectId: alpha.id, updatedAt: 20 }));
+    await host.harness.behavior.callRpc("conversation_viewed", { threadId: "thr_old" });
+    host.harness.sdk.stub("hosts.pathsExist", async () => { throw new Error("Offline"); });
+    await host.harness.behavior.callRpc("deliver_message", { target: alpha.id, message: "Hello" });
+    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ threadId: "thr_old" }));
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it("batches distinct paths for the addressed bot only", async () => {
+    const { alpha, beta, threads, host, sendMock } = await setup();
+    for (let i = 0; i < 201; i++) {
+      const id = `thr_${i}`;
+      threads.set(id, workspaceThread(id, alpha.id, `/work/${i}`, "host_1", i));
+    }
+    threads.set("thr_duplicate", workspaceThread("thr_duplicate", alpha.id, "/work/0"));
+    threads.set("thr_other", workspaceThread("thr_other", beta.id, "/other"));
+    const check = vi.fn(async ({ paths }: { paths: string[] }) => ({
+      existence: Object.fromEntries(paths.map((path) => [path, path === "/work/0"])),
+    }));
+    host.harness.sdk.stub("hosts.pathsExist", check);
+    await host.harness.behavior.callRpc("deliver_message", { target: alpha.id, message: "Hello" });
+    expect(check.mock.calls.map(([args]) => args.paths.length)).toEqual([200, 1]);
+    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ threadId: "thr_0" }));
+  });
+
   it("supports thread reordering and thread bots with export injection, childThreads prompt, and role routing", async () => {
     const { alpha, beta, threads, host, sendMock } = await setup();
     const alphaBotId = `projbot_${projectBotHash("/work/alpha")}`;
