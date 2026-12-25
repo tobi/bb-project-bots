@@ -256,7 +256,38 @@ describe("bb-project-bots server", () => {
     expect(msgRes.spawned).toBe(true);
     expect(msgRes.botName).toBe("Alpha App");
     expect(spawnMock).toHaveBeenCalledTimes(2); // 1 for Chief's thread + 1 auto-spawned for Alpha
+    const request = spawnMock.mock.calls[1]![0];
+    expect(request).toMatchObject({ senderThreadId: created.threadId });
+    expect(request).not.toHaveProperty("startedOnBehalfOf");
     expect(existsSync(join(rootDir, `${projectBotHash("/work/alpha")}.md`))).toBe(true);
+  });
+
+  it("passes the sender to a fresh coordinator thread without requesting a fork", async () => {
+    const { alpha, personal, threads, host, spawnMock } = await setup();
+    const sender = makeThreadResponse({ id: "thr_sender", projectId: alpha.id });
+    threads.set(sender.id, sender);
+    await host.harness.behavior.callRpc("bot_create_coordinator", {
+      name: "Chief",
+      role: "Coordinator",
+      avatar: { color: "#6d5efc", shape: "blob", expression: "curious", motion: "calm" },
+    });
+
+    const result = await host.harness.behavior.runCli(
+      ["message", "Chief", "Check the plan", "--new-thread", "--json"],
+      { threadId: sender.id, projectId: alpha.id },
+    );
+    expect(result.exitCode).toBe(0);
+    const request = spawnMock.mock.calls[0]![0];
+    expect(request).toMatchObject({ projectId: personal.id, senderThreadId: sender.id });
+    expect(request).not.toHaveProperty("startedOnBehalfOf");
+  });
+
+  it("omits sender attribution when the CLI runs outside a thread", async () => {
+    const { host, spawnMock } = await setup();
+    const result = await host.harness.behavior.runCli(["message", "Alpha App", "Hello", "--new-thread"]);
+    expect(result.exitCode).toBe(0);
+    expect(spawnMock.mock.calls[0]![0]).not.toHaveProperty("senderThreadId");
+    expect(spawnMock.mock.calls[0]![0]).not.toHaveProperty("startedOnBehalfOf");
   });
 
   it("supports bb project-bots list CLI", async () => {
