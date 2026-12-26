@@ -332,6 +332,11 @@ describe("bb-project-bots server", () => {
     };
     expect(state.pinnedBotIds).toContain(alphaBotId);
 
+    // A saved bot order persists in sidebar_state
+    await host.harness.behavior.callRpc("bot_reorder", { botIds: ["projbot_other", alphaBotId] });
+    const reordered = (await host.harness.behavior.callRpc("sidebar_state", null)) as { botOrder: string[] };
+    expect(reordered.botOrder).toEqual(["projbot_other", alphaBotId]);
+
     // Configure Dream Mode provider & model
     await host.harness.behavior.callRpc("dream_config_set", {
       enabled: true,

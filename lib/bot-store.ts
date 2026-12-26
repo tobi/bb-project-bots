@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { mergeBotOrder } from "./bot-order";
 import { DREAM_AVATAR, type BotAvatar } from "./appearance";
 import {
   SPECIAL_THREAD_ICON_IDS,
@@ -112,6 +113,7 @@ type RuntimeState = {
   lastViewed: Record<string, string>;
   lastUsedAt: Record<string, number>;
   pinnedBotIds: string[];
+  botOrder: string[];
   settledBotIds: string[];
   settledThreads: Record<string, number>;
   threadOrder: Record<string, string[]>;
@@ -234,6 +236,7 @@ export function createBotStore(rootDir: string = defaultRootDir()) {
       lastViewed: {},
       lastUsedAt: {},
       pinnedBotIds: [],
+      botOrder: [],
       settledBotIds: [],
       settledThreads: {},
       threadOrder: {},
@@ -370,6 +373,9 @@ export function createBotStore(rootDir: string = defaultRootDir()) {
         lastViewed: parsed.lastViewed && typeof parsed.lastViewed === "object" ? parsed.lastViewed : {},
         lastUsedAt: parsed.lastUsedAt && typeof parsed.lastUsedAt === "object" ? parsed.lastUsedAt : {},
         pinnedBotIds: Array.isArray(parsed.pinnedBotIds) ? parsed.pinnedBotIds.filter((x): x is string => typeof x === "string") : [],
+        botOrder: Array.isArray(parsed.botOrder)
+          ? [...new Set(parsed.botOrder.filter((x): x is string => typeof x === "string"))]
+          : [],
         settledBotIds: Array.isArray(parsed.settledBotIds) ? parsed.settledBotIds.filter((x): x is string => typeof x === "string") : [],
         settledThreads: parsed.settledThreads && typeof parsed.settledThreads === "object" ? parsed.settledThreads : {},
         threadOrder: cleanThreadOrder,
@@ -732,6 +738,10 @@ export function createBotStore(rootDir: string = defaultRootDir()) {
     }
     if (state.pinnedBotIds.includes(botId)) {
       state.pinnedBotIds = state.pinnedBotIds.filter((id) => id !== botId);
+      changed = true;
+    }
+    if (state.botOrder.includes(botId)) {
+      state.botOrder = state.botOrder.filter((id) => id !== botId);
       changed = true;
     }
     if (state.settledBotIds.includes(botId)) {
@@ -1255,6 +1265,17 @@ export function createBotStore(rootDir: string = defaultRootDir()) {
     return loadState().pinnedBotIds;
   }
 
+  function reorderBots(botIds: readonly string[]): string[] {
+    const state = loadState();
+    state.botOrder = mergeBotOrder(state.botOrder, botIds);
+    saveState(state);
+    return state.botOrder;
+  }
+
+  function botOrder(): string[] {
+    return loadState().botOrder;
+  }
+
   function setSettled(botId: string, settled: boolean): string[] {
     const state = loadState();
     const has = state.settledBotIds.includes(botId);
@@ -1677,6 +1698,8 @@ export function createBotStore(rootDir: string = defaultRootDir()) {
     allLastUsedAt,
     setPinned,
     pinnedBotIds,
+    reorderBots,
+    botOrder,
     setSettled,
     settledBotIds,
     setThreadSettled,

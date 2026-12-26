@@ -11,6 +11,7 @@ const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
 const BASE_SETTINGS: PluginSettingsDto = {
+  keepSidebarOrder: false,
   autoSettle: true,
   autoSettleAfterHours: 72,
   autoArchiveSettled: false,

@@ -47,6 +47,13 @@ export function createProjectBotsServer(options?: { rootDir?: string }) {
     const inbox = createInboxService(bb, store, publish);
 
     const settingsHandle = bb.settings.define({
+      keepSidebarOrder: {
+        type: "boolean",
+        label: "Keep sidebar order fixed",
+        description:
+          "Keep bots and conversations in place instead of sorting them by recent activity. Pinned conversations stay at the top of their bot, and bots can be dragged or moved up and down from their context menu. Off by default.",
+        default: false,
+      },
       autoSettle: {
         type: "boolean",
         label: "Auto-settle idle threads",
@@ -109,11 +116,15 @@ export function createProjectBotsServer(options?: { rootDir?: string }) {
       },
     });
 
+    // The sidebar reads settings through sidebar_state, so tell it to refetch.
+    settingsHandle.onChange(() => publish());
+
     async function readPluginSettings() {
       const raw = await settingsHandle.get().catch(() => ({} as Record<string, unknown>));
       const clamp = (value: unknown, fallback: number, min: number, max: number) =>
         Math.max(min, Math.min(max, Math.round(typeof value === "number" && Number.isFinite(value) ? value : fallback)));
       return {
+        keepSidebarOrder: typeof raw.keepSidebarOrder === "boolean" ? raw.keepSidebarOrder : false,
         autoSettle: typeof raw.autoSettle === "boolean" ? raw.autoSettle : true,
         autoSettleAfterHours: clamp(raw.autoSettleAfterHours, 72, 1, 2160),
         autoArchiveSettled: typeof raw.autoArchiveSettled === "boolean" ? raw.autoArchiveSettled : false,
@@ -692,6 +703,7 @@ export function createProjectBotsServer(options?: { rootDir?: string }) {
           lastViewed: store.allLastViewed(),
           lastUsedAt: store.allLastUsedAt(),
           pinnedBotIds: store.pinnedBotIds(),
+          botOrder: store.botOrder(),
           settledBotIds: store.settledBotIds(),
           settledThreads: store.allSettledThreads(),
           threadOrder: store.allThreadOrders(),
@@ -708,6 +720,12 @@ export function createProjectBotsServer(options?: { rootDir?: string }) {
         const pinnedBotIds = store.setPinned(botId, pinned);
         publish();
         return { pinnedBotIds };
+      },
+
+      bot_reorder: async ({ botIds }) => {
+        const botOrder = store.reorderBots(botIds);
+        publish();
+        return { botOrder };
       },
 
       bot_settle_set: async ({ botId, settled }) => {

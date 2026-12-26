@@ -33,4 +33,18 @@ describe("thread-order", () => {
     ];
     expect(mostRecentRootId(roots)).toBe("thr_actually_newest");
   });
+
+  it("keeps rows in place on activity and leads with pinned threads when the order is fixed", () => {
+    const roots = [
+      { id: "thr_home", createdAt: 1, updatedAt: 1, isPinned: true },
+      { id: "thr_placed", createdAt: 2, updatedAt: 2 },
+      { id: "thr_older", createdAt: 3, updatedAt: 3 },
+      { id: "thr_newer", createdAt: 4, updatedAt: 4 },
+    ];
+    const ids = (list: typeof roots) =>
+      sortBotRoots(list, ["thr_placed"], new Set(), new Set(), true).map((r) => r.id);
+    const expected = ["thr_home", "thr_newer", "thr_older", "thr_placed"];
+    expect(ids(roots)).toEqual(expected);
+    expect(ids(roots.map((r) => (r.id === "thr_older" ? { ...r, updatedAt: 999 } : r)))).toEqual(expected);
+  });
 });

@@ -104,6 +104,7 @@ Promote any thread of a project bot to a **Thread bot** (`~/.bb/project-bots/thr
 ### Sidebar
 
 - Bots are pinned first, then sorted by most recent activity.
+- Turn on *Keep sidebar order fixed* to stop activity from moving rows. Bots stay where you put them by dragging them or with *Move up / down* in their context menu, pinned conversations stay at the top of their bot, and new conversations appear right below them.
 - Conversations nest under their bot, with animated status icons: working, waiting for input, error, unread or read.
 - Drag a thread to reorder it, or use *Move to top / up / down* in its context menu. New conversations always appear above your saved order.
 - **Personal chats** sit in a collapsible *Chats* section at the bottom.
@@ -117,12 +118,13 @@ Dream Mode periodically consolidates each active bot's recent conversations into
 - **No cross-project leakage:** context is cleared on every project switch (`clearContext`), same-project memories are supplied once per project group, and Dream writes **memory only** (never exports or SOUL).
 - Configure provider, model, and cadence with the moon button in the sidebar header, or run on demand with `bb project-bots dream <bot>`.
 
-## Lifecycle settings
+## Settings
 
 These live in **Settings → Plugins → Project Bots**:
 
 | Setting | Default |
 |---|---|
+| Keep sidebar order fixed | Off |
 | Auto-settle idle threads (never the most recent thread per bot) | On, 72 h |
 | Auto-archive settled threads | Off, 7 days |
 | Auto-delete archived threads | Off, 30 days |

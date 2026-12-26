@@ -225,6 +225,7 @@ export const threadBotInfoSchema = z.object({
 export type ThreadBotInfo = z.infer<typeof threadBotInfoSchema>;
 
 export const pluginSettingsSchema = z.object({
+  keepSidebarOrder: z.boolean(),
   autoSettle: z.boolean(),
   autoSettleAfterHours: z.number().int().min(1).max(2160),
   autoArchiveSettled: z.boolean(),
@@ -390,6 +391,7 @@ export const rpcContract = defineRpcContract({
       lastViewed: z.array(z.object({ botId: id, threadId: id }).strict()),
       lastUsedAt: z.array(z.object({ botId: id, lastUsedAt: z.number() }).strict()),
       pinnedBotIds: z.array(id),
+      botOrder: z.array(id),
       settledBotIds: z.array(id),
       settledThreads: z.array(z.object({ threadId: id, settledAt: z.number() }).strict()),
       threadOrder: z.array(z.object({ botId: id, threadIds: z.array(id) }).strict()),
@@ -403,6 +405,10 @@ export const rpcContract = defineRpcContract({
   bot_pin_set: {
     input: z.object({ botId: id, pinned: z.boolean() }).strict(),
     output: z.object({ pinnedBotIds: z.array(id) }).strict(),
+  },
+  bot_reorder: {
+    input: z.object({ botIds: z.array(id) }).strict(),
+    output: z.object({ botOrder: z.array(id) }).strict(),
   },
   bot_settle_set: {
     input: z.object({ botId: id, settled: z.boolean() }).strict(),

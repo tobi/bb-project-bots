@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   definePluginApp,
@@ -41,7 +41,8 @@ import { SidebarConversationStatus } from "./components/sidebar-conversation-sta
 import { AutomatedThreadRowIcon } from "./components/special-thread-icon";
 import { ThreadBotInfoSection } from "./components/thread-bot-badge";
 import { useInboxStore } from "./lib/inbox-store";
-import { mostRecentRootId, sortBotRoots } from "./lib/thread-order";
+import { sortBotsByPlacement } from "./lib/bot-order";
+import { compareThreads, mostRecentRootId, sortBotRoots } from "./lib/thread-order";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Button } from "./components/ui/button";
@@ -68,6 +69,7 @@ function useSidebarState() {
     lastViewed: Array<{ botId: string; threadId: string }>;
     lastUsedAt: Array<{ botId: string; lastUsedAt: number }>;
     pinnedBotIds: string[];
+    botOrder: string[];
     settledBotIds: string[];
     settledThreads: Array<{ threadId: string; settledAt: number }>;
     threadOrder: Array<{ botId: string; threadIds: string[] }>;
@@ -86,10 +88,12 @@ function useSidebarState() {
     lastViewed: [],
     lastUsedAt: [],
     pinnedBotIds: [],
+    botOrder: [],
     settledBotIds: [],
     settledThreads: [],
     threadOrder: [],
     settings: {
+      keepSidebarOrder: false,
       autoSettle: true,
       autoSettleAfterHours: 72,
       autoArchiveSettled: false,
@@ -443,6 +447,21 @@ function formatRelativeProjectPath(path: string | undefined): string | null {
   return homeRelative;
 }
 
+type BotReorder = {
+  /** True while a bot from the same group is dragged over the list. */
+  canDrop: boolean;
+  dropEdge: "before" | "after" | null;
+  onDragStart: () => void;
+  onDragOver: (edge: "before" | "after" | null) => void;
+  onDrop: (edge: "before" | "after") => void;
+  onDragEnd: () => void;
+};
+
+function dragEdge(e: DragEvent<HTMLElement>): "before" | "after" {
+  const rect = e.currentTarget.getBoundingClientRect();
+  return e.clientY < rect.top + rect.height / 2 ? "before" : "after";
+}
+
 function BotGroupRow({
   bot,
   hostName,
@@ -469,6 +488,9 @@ function BotGroupRow({
   onOpenBot,
   onNewChat,
   onTogglePin,
+  onMoveUp,
+  onMoveDown,
+  reorder,
   onAutomatedThreads,
   onDreamNow,
   onEditBot,
@@ -500,6 +522,9 @@ function BotGroupRow({
   onOpenBot: () => void;
   onNewChat: () => void;
   onTogglePin: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  reorder?: BotReorder;
   onAutomatedThreads?: () => void;
   onDreamNow?: () => void;
   onEditBot: () => void;
@@ -513,8 +538,8 @@ function BotGroupRow({
   const [dropTarget, setDropTarget] = useState<{ threadId: string; edge: "before" | "after" } | null>(null);
   const [projectDropHover, setProjectDropHover] = useState(false);
   const visibleThreads = useMemo(
-    () => threads.filter((t) => !t.isArchived).sort((a, b) => b.updatedAt - a.updatedAt),
-    [threads],
+    () => threads.filter((t) => !t.isArchived).sort(compareThreads(settings.keepSidebarOrder)),
+    [threads, settings.keepSidebarOrder],
   );
   const threadIds = useMemo(() => new Set(visibleThreads.map((t) => t.id)), [visibleThreads]);
   const { threadBotIdsForParent, dreamIdsForParent } = useMemo(() => {
@@ -529,8 +554,21 @@ function BotGroupRow({
   }, [threadBotByThreadId, bot.id]);
   const roots = useMemo(() => {
     const rawRoots = visibleThreads.filter((t) => !t.parentThreadId || !threadIds.has(t.parentThreadId));
-    return sortBotRoots(rawRoots, threadOrder, threadBotIdsForParent, dreamIdsForParent);
-  }, [visibleThreads, threadIds, threadOrder, threadBotIdsForParent, dreamIdsForParent]);
+    return sortBotRoots(
+      rawRoots,
+      threadOrder,
+      threadBotIdsForParent,
+      dreamIdsForParent,
+      settings.keepSidebarOrder,
+    );
+  }, [
+    visibleThreads,
+    threadIds,
+    threadOrder,
+    threadBotIdsForParent,
+    dreamIdsForParent,
+    settings.keepSidebarOrder,
+  ]);
   const childrenByParent = useMemo(() => {
     const map = new Map<string, PluginSidebarThread[]>();
     for (const t of visibleThreads) {
@@ -659,16 +697,44 @@ function BotGroupRow({
       : [relPath, hostName].filter(Boolean).join(" · ") || "Project Bot";
 
   return (
-    <div className="mb-0.5">
+    <div
+      className="relative mb-0.5"
+      onDragOver={(e) => {
+        if (!reorder?.canDrop) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        reorder.onDragOver(dragEdge(e));
+      }}
+      onDragLeave={(e) => {
+        if (reorder?.dropEdge && !e.currentTarget.contains(e.relatedTarget as Node | null)) reorder.onDragOver(null);
+      }}
+      onDrop={(e) => {
+        if (!reorder?.canDrop) return;
+        e.preventDefault();
+        e.stopPropagation();
+        reorder.onDrop(dragEdge(e));
+      }}
+    >
+      {reorder?.dropEdge ? (
+        <div
+          className={`pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-primary ${
+            reorder.dropEdge === "before" ? "top-0" : "bottom-0"
+          }`}
+        />
+      ) : null}
       <ContextMenu.Root>
         <ContextMenu.Trigger asChild>
           <div
-            draggable={bot.kind === "project"}
+            draggable={bot.kind === "project" || reorder !== undefined}
             onDragStart={(e) => {
-              if (bot.kind !== "project") return;
+              if (bot.kind !== "project" && !reorder) return;
               e.dataTransfer.effectAllowed = "move";
-              e.dataTransfer.setData("application/x-pb-project-bot", bot.id);
+              // Only project bots can be adopted by a coordinator.
+              e.dataTransfer.setData(bot.kind === "project" ? "application/x-pb-project-bot" : "text/plain", bot.id);
+              reorder?.onDragStart();
             }}
+            onDragEnd={() => reorder?.onDragEnd()}
             onDragOver={(e) => {
               if (!onDropProjectBot || !e.dataTransfer.types.includes("application/x-pb-project-bot")) return;
               e.preventDefault();
@@ -818,6 +884,16 @@ function BotGroupRow({
             <ContextMenu.Item className="pb-menu-item flex cursor-default select-none items-center rounded-sm px-2 py-1.5 text-xs outline-none" onSelect={onTogglePin}>
               {pinned ? "Unpin bot" : "Pin bot"}
             </ContextMenu.Item>
+            {onMoveUp ? (
+              <ContextMenu.Item className="pb-menu-item flex cursor-default select-none items-center rounded-sm px-2 py-1.5 text-xs outline-none" onSelect={onMoveUp}>
+                Move up
+              </ContextMenu.Item>
+            ) : null}
+            {onMoveDown ? (
+              <ContextMenu.Item className="pb-menu-item flex cursor-default select-none items-center rounded-sm px-2 py-1.5 text-xs outline-none" onSelect={onMoveDown}>
+                Move down
+              </ContextMenu.Item>
+            ) : null}
             {onDreamNow ? (
               <ContextMenu.Item className="pb-menu-item flex cursor-default select-none items-center rounded-sm px-2 py-1.5 text-xs outline-none" onSelect={onDreamNow}>
                 Dream now 🌙
@@ -844,6 +920,9 @@ function BotGroupRow({
               {(() => {
                 const conversationRoots = activeRoots.filter((t) => !threadBotByThreadId.has(t.id));
                 const automatedRoots = activeRoots.filter((t) => threadBotByThreadId.has(t.id));
+                // Pinned rows lead the list, so moves stop at the pinned boundary.
+                const crossesPins = (a: PluginSidebarThread, b: PluginSidebarThread | undefined) =>
+                  settings.keepSidebarOrder && b !== undefined && a.isPinned !== b.isPinned;
                 return (
                   <>
                     {conversationRoots.length > 0 ? (
@@ -859,8 +938,11 @@ function BotGroupRow({
                             settled={false}
                             threadBot={null}
                             canReorder={conversationRoots.length > 1}
-                            isFirst={idx === 0}
-                            isLast={idx === conversationRoots.length - 1}
+                            isFirst={idx === 0 || crossesPins(thread, conversationRoots[idx - 1])}
+                            isLast={
+                              idx === conversationRoots.length - 1 ||
+                              crossesPins(thread, conversationRoots[idx + 1])
+                            }
                             dropEdge={dropTarget?.threadId === thread.id ? dropTarget.edge : null}
                             onDragStartThread={setDragThreadId}
                             onDragOverThread={(id, edge) => {
@@ -1019,6 +1101,7 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
     lastViewed,
     lastUsedAt,
     pinnedBotIds,
+    botOrder,
     settledThreads,
     threadOrder,
     settings,
@@ -1036,6 +1119,8 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
   const [editor, setEditor] = useState<BotEditorTarget | null>(null);
   const [automatedDialogProjectId, setAutomatedDialogProjectId] = useState<string | null>(null);
   const [projectsDropHover, setProjectsDropHover] = useState(false);
+  const [dragBotId, setDragBotId] = useState<string | null>(null);
+  const [botDropTarget, setBotDropTarget] = useState<{ botId: string; edge: "before" | "after" } | null>(null);
 
   // Refresh when BB's project catalog changes
   const projectCatalogKey = JSON.stringify(sidebar.projects.map((p) => [p.id, p.name, p.isPersonal]));
@@ -1146,8 +1231,15 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
       }
       chats.push(thread);
     }
-    return { threadsByBot: byBot, personalChats: chats.sort((a, b) => b.updatedAt - a.updatedAt) };
-  }, [sidebar.threads, bindingMap, projectBotByProjectId, threadBotByThreadId, threadBotById]);
+    return { threadsByBot: byBot, personalChats: chats.sort(compareThreads(settings.keepSidebarOrder)) };
+  }, [
+    sidebar.threads,
+    bindingMap,
+    projectBotByProjectId,
+    threadBotByThreadId,
+    threadBotById,
+    settings.keepSidebarOrder,
+  ]);
 
   // Active ancestor thread IDs so nested active conversations auto-expand their parent chain
   const activeAncestors = useMemo(() => {
@@ -1186,8 +1278,9 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
 
   const normalizedFilter = filterQuery.trim().toLowerCase();
 
-  const sortBotsPinnedThenRecent = useCallback(
+  const sortBots = useCallback(
     (list: BotRecordDto[]) => {
+      if (settings.keepSidebarOrder) return sortBotsByPlacement(list, botOrder, pinnedSet);
       const recency = (botId: string) => {
         const stored = lastUsedMap.get(botId) ?? 0;
         const threadLatest = (threadsByBot.get(botId) ?? []).reduce(
@@ -1206,12 +1299,12 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
         return a.name.localeCompare(b.name);
       });
     },
-    [lastUsedMap, threadsByBot, pinnedSet],
+    [lastUsedMap, threadsByBot, pinnedSet, botOrder, settings.keepSidebarOrder],
   );
 
   const filteredCoordinators = useMemo(
     () =>
-      sortBotsPinnedThenRecent(
+      sortBots(
         coordinators.filter(
           (b) =>
             !normalizedFilter ||
@@ -1219,7 +1312,7 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
             b.role.toLowerCase().includes(normalizedFilter),
         ),
       ),
-    [coordinators, normalizedFilter, sortBotsPinnedThenRecent],
+    [coordinators, normalizedFilter, sortBots],
   );
 
   // Split project bots into coordinator-adopted children vs root project bots
@@ -1239,14 +1332,14 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
         map.set(bot.parentId, list);
       }
     }
-    for (const [k, list] of map) map.set(k, sortBotsPinnedThenRecent(list));
+    for (const [k, list] of map) map.set(k, sortBots(list));
     return map;
-  }, [projectBots, coordinatorIdSet, normalizedFilter, sortBotsPinnedThenRecent]);
+  }, [projectBots, coordinatorIdSet, normalizedFilter, sortBots]);
 
-  // Sort root projects: pinned first, then most recently used, then alphabetically
+  // Sort root projects: pinned first, then by recent use or fixed placement
   const sortedFilteredProjects = useMemo(
     () =>
-      sortBotsPinnedThenRecent(
+      sortBots(
         projectBots.filter(
           (b) =>
             (!b.parentId || !coordinatorIdSet.has(b.parentId)) &&
@@ -1255,7 +1348,7 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
               (b.projectPath?.toLowerCase().includes(normalizedFilter) ?? false)),
         ),
       ),
-    [projectBots, coordinatorIdSet, normalizedFilter, sortBotsPinnedThenRecent],
+    [projectBots, coordinatorIdSet, normalizedFilter, sortBots],
   );
 
   const { activeProjects, settledProjects } = useMemo(() => {
@@ -1313,6 +1406,44 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
       .call("bot_pin_set", { botId: bot.id, pinned: nextPinned })
       .then(() => void refresh())
       .catch((e) => toast.error(e instanceof Error ? e.message : String(e)));
+  };
+
+  // `visible` holds the rows on screen; `siblings` also includes folded ones, so
+  // saving a move never drops their position.
+  const botPlacement = (bot: BotRecordDto, visible: BotRecordDto[], siblings: BotRecordDto[]) => {
+    if (!settings.keepSidebarOrder || normalizedFilter) return {};
+    const group = visible.filter((b) => pinnedSet.has(b.id) === pinnedSet.has(bot.id));
+    const idx = group.findIndex((b) => b.id === bot.id);
+    const place = (botId: string, edge: "before" | "after", targetId: string) => {
+      const botIds = siblings.map((b) => b.id).filter((id) => id !== botId);
+      botIds.splice(botIds.indexOf(targetId) + (edge === "after" ? 1 : 0), 0, botId);
+      void rpc
+        .call("bot_reorder", { botIds })
+        .then(() => void refresh())
+        .catch((e) => toast.error(e instanceof Error ? e.message : String(e)));
+    };
+    const prev = group[idx - 1];
+    const next = group[idx + 1];
+    const endDrag = () => {
+      setDragBotId(null);
+      setBotDropTarget(null);
+    };
+    const reorder: BotReorder = {
+      canDrop: dragBotId !== null && dragBotId !== bot.id && group.some((b) => b.id === dragBotId),
+      dropEdge: botDropTarget?.botId === bot.id ? botDropTarget.edge : null,
+      onDragStart: () => setDragBotId(bot.id),
+      onDragOver: (edge) => setBotDropTarget(edge ? { botId: bot.id, edge } : null),
+      onDrop: (edge) => {
+        if (dragBotId) place(dragBotId, edge, bot.id);
+        endDrag();
+      },
+      onDragEnd: endDrag,
+    };
+    return {
+      onMoveUp: prev ? () => place(bot.id, "before", prev.id) : undefined,
+      onMoveDown: next ? () => place(bot.id, "after", next.id) : undefined,
+      reorder,
+    };
   };
 
   const handleToggleThreadSettle = (threadId: string, currentlySettled: boolean) => {
@@ -1404,7 +1535,12 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
       .catch((e) => toast.error(e instanceof Error ? e.message : String(e)));
   };
 
-  const renderProjectBotRow = (bot: BotRecordDto, idx: number) => (
+  const renderProjectBotRow = (
+    bot: BotRecordDto,
+    idx: number,
+    visible: BotRecordDto[],
+    siblings: BotRecordDto[] = visible,
+  ) => (
     <BotGroupRow
       key={bot.id}
       bot={bot}
@@ -1441,6 +1577,7 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
       onOpenBot={() => openBot(bot)}
       onNewChat={() => openNewChat(bot)}
       onTogglePin={() => handleTogglePin(bot)}
+      {...botPlacement(bot, visible, siblings)}
       onAutomatedThreads={bot.projectId ? () => setAutomatedDialogProjectId(bot.projectId!) : undefined}
       onEditBot={() => setEditor({ mode: "edit", bot })}
       onSelectThread={handleSelectThread}
@@ -1584,7 +1721,9 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
                   threadBotByThreadId={threadBotByThreadId}
                   settings={settings}
                   childProjects={childProjectsByCoordinator.get(bot.id) ?? []}
-                  renderChildProject={renderProjectBotRow}
+                  renderChildProject={(child, childIdx) =>
+                    renderProjectBotRow(child, childIdx, childProjectsByCoordinator.get(bot.id) ?? [])
+                  }
                   onDropProjectBot={(projectBotId) => handleSetParent(projectBotId, bot.id)}
                   onToggleThreadSettle={handleToggleThreadSettle}
                   onReorderThreads={(botId, ids) => {
@@ -1599,6 +1738,7 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
                   onOpenBot={() => openBot(bot)}
                   onNewChat={() => openNewChat(bot)}
                   onTogglePin={() => handleTogglePin(bot)}
+                  {...botPlacement(bot, filteredCoordinators, filteredCoordinators)}
                   onDreamNow={() => handleDreamNow(bot)}
                   onEditBot={() => setEditor({ mode: "edit", bot })}
                   onDeleteBot={() => {
@@ -1645,7 +1785,7 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
               </div>
             ) : (
               <>
-                {activeProjects.map((bot, idx) => renderProjectBotRow(bot, idx))}
+                {activeProjects.map((bot, idx) => renderProjectBotRow(bot, idx, activeProjects, sortedFilteredProjects))}
                 {settledProjects.length > 0 ? (
                   <div className="mt-1">
                     <button
@@ -1658,7 +1798,7 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
                     </button>
                     {showSettledBots ? (
                       <div className="mt-0.5 opacity-80">
-                        {settledProjects.map((bot, idx) => renderProjectBotRow(bot, idx))}
+                        {settledProjects.map((bot, idx) => renderProjectBotRow(bot, idx, settledProjects, sortedFilteredProjects))}
                       </div>
                     ) : null}
                   </div>

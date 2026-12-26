@@ -1,7 +1,22 @@
 export type OrderableRoot = {
   id: string;
   updatedAt: number;
+  createdAt?: number;
+  isPinned?: boolean;
 };
+
+/**
+ * Default display order is latest activity first. With `keepOrder`, pinned
+ * threads come first and the rest follow by creation time, newest first, so
+ * activity never moves a row.
+ */
+export function compareThreads(keepOrder: boolean): (a: OrderableRoot, b: OrderableRoot) => number {
+  if (!keepOrder) return (a, b) => b.updatedAt - a.updatedAt;
+  return (a, b) =>
+    Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)) ||
+    (b.createdAt ?? 0) - (a.createdAt ?? 0) ||
+    a.id.localeCompare(b.id);
+}
 
 /**
  * Sort root threads for a bot:
@@ -10,12 +25,15 @@ export type OrderableRoot = {
  * - Thread bots (Reviewer, Lander, etc.) always follow at the end (preserving
  *   any saved relative order, otherwise newest first).
  * - Dream bot threads always appear last.
+ * - With `keepOrder`, pinned threads lead their group and unranked threads are
+ *   ordered by creation time instead of activity.
  */
 export function sortBotRoots<T extends OrderableRoot>(
   roots: readonly T[],
   threadOrder: readonly string[],
   threadBotIds: ReadonlySet<string>,
   dreamThreadIds: ReadonlySet<string> = new Set(),
+  keepOrder = false,
 ): T[] {
   const rank = new Map(threadOrder.map((id, idx) => [id, idx]));
 
@@ -38,17 +56,19 @@ export function sortBotRoots<T extends OrderableRoot>(
     else rankedNormal.push(root);
   }
 
-  unrankedNormal.sort((a, b) => b.updatedAt - a.updatedAt);
+  const byDefault = compareThreads(keepOrder);
+  const pinnedFirst = (list: T[]) =>
+    keepOrder ? [...list.filter((t) => t.isPinned), ...list.filter((t) => !t.isPinned)] : list;
+
+  unrankedNormal.sort(byDefault);
   rankedNormal.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
   rankedBots.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
-  unrankedBots.sort((a, b) => b.updatedAt - a.updatedAt);
-  dreams.sort((a, b) => b.updatedAt - a.updatedAt);
+  unrankedBots.sort(byDefault);
+  dreams.sort(byDefault);
 
   return [
-    ...unrankedNormal,
-    ...rankedNormal,
-    ...rankedBots,
-    ...unrankedBots,
+    ...pinnedFirst([...unrankedNormal, ...rankedNormal]),
+    ...pinnedFirst([...rankedBots, ...unrankedBots]),
     ...dreams,
   ];
 }
