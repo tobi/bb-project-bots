@@ -47,6 +47,12 @@ export function createProjectBotsServer(options?: { rootDir?: string }) {
     const inbox = createInboxService(bb, store, publish);
 
     const settingsHandle = bb.settings.define({
+      showBesideThreadList: {
+        type: "boolean",
+        label: "Show bots above BB's thread list",
+        description: "Adds the bots as a separate block and leaves BB's own thread list as it is. Choose BB's list under Settings → Appearance → Thread list. Off by default.",
+        default: false,
+      },
       autoSettle: {
         type: "boolean",
         label: "Auto-settle idle threads",

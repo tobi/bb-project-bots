@@ -2,6 +2,24 @@
   background: transparent;
 }
 
+/* Folding keeps the header, with its Inbox badge, in place. */
+.project-bots-sidebar[data-collapsed] > :not(:first-child) {
+  display: none;
+}
+
+.pb-beside-resize {
+  flex: 0 0 7px;
+  cursor: row-resize;
+  touch-action: none;
+  border-bottom: 1px solid var(--border);
+}
+
+.pb-beside-resize:hover,
+.pb-beside-resize:focus-visible {
+  border-color: var(--ring);
+  outline: none;
+}
+
 .pb-row {
   min-height: 2.5rem;
 }
