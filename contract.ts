@@ -1,6 +1,7 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { AVATAR_EXPRESSION_IDS, AVATAR_MOTION_IDS, AVATAR_SHAPE_IDS } from "./lib/appearance";
+import { AVATAR_IMAGE_MAX_BYTES, AVATAR_IMAGE_NAME } from "./lib/avatar-image";
 import { newThreadRequestSchema } from "./lib/new-thread-request";
 
 const id = z.string().min(1);
@@ -10,6 +11,7 @@ export const avatarSchema = z.object({
   shape: z.enum(AVATAR_SHAPE_IDS),
   expression: z.enum(AVATAR_EXPRESSION_IDS),
   motion: z.enum(AVATAR_MOTION_IDS),
+  image: z.string().regex(AVATAR_IMAGE_NAME).optional(),
 }).strict();
 export type BotAvatar = z.infer<typeof avatarSchema>;
 
@@ -422,6 +424,10 @@ export const rpcContract = defineRpcContract({
       parentId: id.nullable(),
     }).strict(),
     output: botRecordSchema,
+  },
+  avatar_image_upload: {
+    input: z.object({ base64: z.base64().min(1).max(Math.ceil(AVATAR_IMAGE_MAX_BYTES / 3) * 4) }).strict(),
+    output: z.object({ image: z.string().regex(AVATAR_IMAGE_NAME) }).strict(),
   },
   bot_create_coordinator: {
     input: z.object({

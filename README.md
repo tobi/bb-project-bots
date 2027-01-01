@@ -84,7 +84,7 @@ There are three bot kinds, arranged in a tree up to three levels deep (**Coordin
 
 - Every standard BB project gets a bot automatically, either at the root or nested under a coordinator. When a project spans hosts, a host pill appears in front of the name.
 - On first thread entry, the bot's file is created at `~/.bb/project-bots/<sha256(projectPath)[0:6]>.md`.
-  - Frontmatter stores `kind`, `name`, `role`, optional `parentId`, `childThreads`, `dream` (`on` | `off`), optional `export`, appearance (`color`, `shape`, `expression`, `motion`), `soul`, `projectId` and `projectPath`.
+  - Frontmatter stores `kind`, `name`, `role`, optional `parentId`, `childThreads`, `dream` (`on` | `off`), optional `export`, appearance (`color`, `shape`, `expression`, `motion`, optional `avatarImage`), `soul`, `projectId` and `projectPath`.
   - The body is durable memory (`## Facts`, `## Lessons`, `## Preferences`), managed with `update_memory_state`.
   - Memory entries carry `[date | confidence]` tags. Stale entries are flagged so agents verify them against the code before relying on them.
 
@@ -100,6 +100,10 @@ Promote any thread of a project bot to a **Thread bot** (`~/.bb/project-bots/thr
 - **Optional `export`:** injected into every other thread on the same project (capped at 600 characters per export), e.g. *"All merges to main go through Lander."*
 - **Routing by name or role:** `message({ to: "Reviewer", text })` reaches the thread bot directly within the same project. Cross-project calls are rejected, and ambiguous names error instead of guessing.
 - Thread bots and Dream bots automatically stay at the end of their parent bot's thread list and never auto-settle. Archiving the thread archives the thread bot while keeping its memory; unarchiving restores it.
+
+### Custom pictures
+
+Open a bot's appearance menu and choose **Picture → Upload picture** to use your own image instead of the drawn face. The browser crops it to a square and scales it down before the upload, and the bot's shape, color and motion still apply. Pictures are stored in `~/.bb/project-bots/avatars/`; removing one brings the drawn face back.
 
 ### Sidebar
 

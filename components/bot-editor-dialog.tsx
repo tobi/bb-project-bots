@@ -31,6 +31,7 @@ export function BotEditorDialog({
   onCreateThreadBot,
   onUpdateBot,
   onDeleteBot,
+  onUploadAvatarImage,
 }: {
   target: BotEditorTarget;
   coordinators: BotRecordDto[];
@@ -77,6 +78,7 @@ export function BotEditorDialog({
     githubProject?: string | null;
   }) => Promise<void>;
   onDeleteBot: (botId: string) => Promise<void>;
+  onUploadAvatarImage: (base64: string) => Promise<string>;
 }) {
   const isCreateCoordinator = target.mode === "create-coordinator";
   const isCreateThread = target.mode === "create-thread";
@@ -262,7 +264,7 @@ export function BotEditorDialog({
               </Popover.Trigger>
               <Popover.Portal>
                 <Popover.Content {...portalScope} className="z-50 w-80 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-md" align="start" sideOffset={6}>
-                  <AvatarAppearance avatar={avatar} onChange={setAvatar} />
+                  <AvatarAppearance avatar={avatar} onChange={setAvatar} onUploadImage={onUploadAvatarImage} />
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>

@@ -189,6 +189,7 @@ if (scene === "sidebar") {
               async onCreateThreadBot() {},
               async onUpdateBot() {},
               async onDeleteBot() {},
+              async onUploadAvatarImage() { return ""; },
             })),
         ),
     },

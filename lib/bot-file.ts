@@ -33,6 +33,7 @@ export type BotFrontmatter = {
   shape: BotAvatar["shape"];
   expression: BotAvatar["expression"];
   motion: BotAvatar["motion"];
+  avatarImage?: string;
   soul: string;
   projectId?: string;
   projectPath?: string;
@@ -205,6 +206,7 @@ export function serializeBotMarkdown(fm: BotFrontmatter, body: string): string {
     ["shape", fm.shape],
     ["expression", fm.expression],
     ["motion", fm.motion],
+    ["avatarImage", fm.avatarImage],
     ["soul", fm.soul],
     ["createdAt", fm.createdAt],
     ["updatedAt", fm.updatedAt],
