@@ -1,6 +1,7 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { BotAvatar } from "../lib/appearance";
 import { eyeFitTransform, shapePath } from "../lib/appearance";
+import { avatarImageUrl } from "../lib/avatar-image";
 
 /** Existing curious/happy/focused/sleepy paths are unchanged; extra faces are small SVG stand-ins. */
 export function Eyes({ expression }: { expression: BotAvatar["expression"] }) {
@@ -148,6 +149,8 @@ export function BotIcon({
   selected?: boolean;
 }) {
   const id = useId().replaceAll(":", "");
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const image = avatar.image && avatar.image !== failedImage ? avatar.image : null;
   const path = shapePath(avatar.shape);
   const fit = eyeFitTransform(avatar.shape);
   const eyes = fit
@@ -167,7 +170,26 @@ export function BotIcon({
       data-expression={avatar.expression}
       data-motion={avatar.motion}
     >
-      {selected ? (
+      {image ? (
+        <>
+          <clipPath id={`bot-image-${id}`}>
+            <path d={path} />
+          </clipPath>
+          <path
+            d={path}
+            fill={avatar.color}
+            {...(selected ? { stroke: "#0a0a0c", strokeWidth: 3.5, strokeLinejoin: "round" as const } : {})}
+          />
+          <image
+            href={avatarImageUrl(image)}
+            width="100"
+            height="100"
+            preserveAspectRatio="xMidYMid slice"
+            clipPath={`url(#bot-image-${id})`}
+            onError={() => setFailedImage(image)}
+          />
+        </>
+      ) : selected ? (
         <>
           <path d={path} fill={avatar.color} stroke="#0a0a0c" strokeWidth="3.5" strokeLinejoin="round" />
           {eyes}

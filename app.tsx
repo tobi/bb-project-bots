@@ -1758,6 +1758,7 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
               toast.success("Removed bot");
               void refresh();
             }}
+            onUploadAvatarImage={async (base64) => (await rpc.call("avatar_image_upload", { base64 })).image}
           />
         ) : null}
       </div>

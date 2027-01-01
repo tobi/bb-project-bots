@@ -13,6 +13,7 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DREAM_AVATAR, type BotAvatar } from "./appearance";
+import { AVATAR_IMAGE_MAX_BYTES, avatarImageExtension, isAvatarImageName } from "./avatar-image";
 import {
   SPECIAL_THREAD_ICON_IDS,
   automatedThreadDefinitionSchema,
@@ -145,9 +146,9 @@ type PendingStart = {
   createdAt: number;
 };
 
-function atomicWrite(filePath: string, content: string): void {
+function atomicWrite(filePath: string, content: string | Uint8Array): void {
   const tmp = `${filePath}.${randomUUID()}.tmp`;
-  writeFileSync(tmp, content, "utf8");
+  writeFileSync(tmp, content);
   try {
     renameSync(tmp, filePath);
   } catch (error) {
@@ -190,6 +191,7 @@ function buildAvatar(fm: Partial<BotFrontmatter>, fallback: BotAvatar): BotAvata
     shape: isValidShape(fm.shape) ? fm.shape : fallback.shape,
     expression: isValidExpression(fm.expression) ? fm.expression : fallback.expression,
     motion: isValidMotion(fm.motion) ? fm.motion : fallback.motion,
+    ...(isAvatarImageName(fm.avatarImage) ? { image: fm.avatarImage } : {}),
   };
 }
 
@@ -211,6 +213,7 @@ export function dreamBotIdForRoot(rootBotId: string): string {
 
 export function createBotStore(rootDir: string = defaultRootDir()) {
   const coordinatorsRoot = join(rootDir, "coordinators");
+  const avatarsRoot = join(rootDir, "avatars");
   const legacyUnaffiliatedRoot = join(rootDir, "unaffiliated");
   const threadsRoot = join(rootDir, "threads");
   const statePath = join(rootDir, ".state.json");
@@ -400,6 +403,29 @@ export function createBotStore(rootDir: string = defaultRootDir()) {
     atomicWrite(statePath, `${JSON.stringify(state, null, 2)}\n`);
   }
 
+  // --- Custom avatar pictures (<rootDir>/avatars/<content hash>.<ext>) ---
+
+  function saveAvatarImage(bytes: Uint8Array): string {
+    if (bytes.length > AVATAR_IMAGE_MAX_BYTES) {
+      throw new Error(`Avatar pictures can be at most ${AVATAR_IMAGE_MAX_BYTES / 1024} KB.`);
+    }
+    const extension = avatarImageExtension(bytes);
+    if (!extension) throw new Error("Avatar pictures must be PNG or WebP.");
+    const name = `${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}.${extension}`;
+    const filePath = join(avatarsRoot, name);
+    if (!existsSync(filePath)) {
+      mkdirSync(avatarsRoot, { recursive: true });
+      atomicWrite(filePath, bytes);
+    }
+    return name;
+  }
+
+  function readAvatarImage(name: string): Uint8Array<ArrayBuffer> | null {
+    if (!isAvatarImageName(name)) return null;
+    const filePath = join(avatarsRoot, name);
+    return existsSync(filePath) ? new Uint8Array(readFileSync(filePath)) : null;
+  }
+
   // --- Project Bots (<rootDir>/<hash6>.md) ---
 
   function projectBotFilePath(projectPath: string): { fileHash: string; filePath: string } {
@@ -550,6 +576,7 @@ export function createBotStore(rootDir: string = defaultRootDir()) {
       shape: patch.avatar?.shape ?? bot.avatar.shape,
       expression: patch.avatar?.expression ?? bot.avatar.expression,
       motion: patch.avatar?.motion ?? bot.avatar.motion,
+      avatarImage: (patch.avatar ?? bot.avatar).image,
       soul: patch.soul !== undefined ? patch.soul : bot.soul,
       createdAt: bot.createdAt || now,
       updatedAt: now,
@@ -653,6 +680,7 @@ export function createBotStore(rootDir: string = defaultRootDir()) {
       shape: input.avatar.shape,
       expression: input.avatar.expression,
       motion: input.avatar.motion,
+      avatarImage: input.avatar.image,
       soul: input.soul?.trim() ? input.soul : defaultCoordinatorSoul(name, role),
       createdAt: now,
       updatedAt: now,
@@ -704,6 +732,7 @@ export function createBotStore(rootDir: string = defaultRootDir()) {
       shape: patch.avatar?.shape ?? existing.avatar.shape,
       expression: patch.avatar?.expression ?? existing.avatar.expression,
       motion: patch.avatar?.motion ?? existing.avatar.motion,
+      avatarImage: (patch.avatar ?? existing.avatar).image,
       soul: patch.soul !== undefined ? patch.soul : existing.soul,
       createdAt: existing.createdAt || now,
       updatedAt: now,
@@ -917,6 +946,7 @@ export function createBotStore(rootDir: string = defaultRootDir()) {
       shape: avatar.shape,
       expression: avatar.expression,
       motion: avatar.motion,
+      avatarImage: avatar.image,
       soul: input.soul?.trim() ? input.soul : defaultThreadBotSoul(trimmedName, trimmedRole),
       createdAt: existingByThread?.createdAt ?? now,
       updatedAt: now,
@@ -1039,6 +1069,7 @@ export function createBotStore(rootDir: string = defaultRootDir()) {
       shape: patch.avatar?.shape ?? existing.avatar.shape,
       expression: patch.avatar?.expression ?? existing.avatar.expression,
       motion: patch.avatar?.motion ?? existing.avatar.motion,
+      avatarImage: (patch.avatar ?? existing.avatar).image,
       soul: patch.soul !== undefined ? patch.soul : existing.soul,
       createdAt: existing.createdAt || now,
       updatedAt: now,
@@ -1648,6 +1679,8 @@ export function createBotStore(rootDir: string = defaultRootDir()) {
 
   return {
     rootDir,
+    saveAvatarImage,
+    readAvatarImage,
     readProjectBot,
     ensureProjectBot,
     updateProjectBot,

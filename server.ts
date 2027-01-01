@@ -7,6 +7,7 @@ import {
   messageToolSchema,
   rpcContract,
 } from "./contract";
+import { avatarImageMime } from "./lib/avatar-image";
 import { buildBotInstructions, MEMORY_TOOL_GUIDANCE } from "./lib/bot-instructions";
 import { createBotStore, type BotRecord, type ProjectSummary } from "./lib/bot-store";
 import {
@@ -670,6 +671,20 @@ export function createProjectBotsServer(options?: { rootDir?: string }) {
       },
     });
 
+    bb.http.route("GET", "/avatar", (context) => {
+      const name = context.req.query("image") ?? "";
+      const bytes = store.readAvatarImage(name);
+      if (!bytes) return new Response("Not found", { status: 404 });
+      return new Response(bytes, {
+        headers: {
+          "content-type": avatarImageMime(name),
+          "x-content-type-options": "nosniff",
+          // The name is a content hash, so a changed picture gets a new URL.
+          "cache-control": "private, max-age=31536000, immutable",
+        },
+      });
+    });
+
     // RPC handlers for the sidebar app
     bb.rpc.register(rpcContract, {
       sidebar_state: async () => {
@@ -748,6 +763,10 @@ export function createProjectBotsServer(options?: { rootDir?: string }) {
           publish();
           return updated;
         }),
+
+      avatar_image_upload: async ({ base64 }) => ({
+        image: store.saveAvatarImage(Buffer.from(base64, "base64")),
+      }),
 
       bot_create_coordinator: async (input) =>
         serial("registry", async () => {
