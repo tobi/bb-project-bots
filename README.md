@@ -108,6 +108,15 @@ Promote any thread of a project bot to a **Thread bot** (`~/.bb/project-bots/thr
 - Drag a thread to reorder it, or use *Move to top / up / down* in its context menu. New conversations always appear above your saved order.
 - **Personal chats** sit in a collapsible *Chats* section at the bottom.
 
+#### Next to BB's own thread list
+
+By default Project Bots is a thread list, so it takes the place of BB's. To keep BB's list and have the bots as a separate block above it:
+
+1. Turn on **Show bots above BB's thread list** in **Settings → Plugins → Project Bots**.
+2. Choose BB's own list in **Settings → Appearance → Thread list**.
+
+The block can be collapsed and resized, and leaves out *Chats*, which BB's list already shows.
+
 ## Dream Mode
 
 Dream Mode periodically consolidates each active bot's recent conversations into its memory:
@@ -123,6 +132,7 @@ These live in **Settings → Plugins → Project Bots**:
 
 | Setting | Default |
 |---|---|
+| Show bots above BB's thread list | Off |
 | Auto-settle idle threads (never the most recent thread per bot) | On, 72 h |
 | Auto-archive settled threads | Off, 7 days |
 | Auto-delete archived threads | Off, 30 days |

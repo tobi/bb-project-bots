@@ -9,10 +9,12 @@ import {
   experimental_useSidebarThreads,
   Markdown,
   ThreadTitle,
+  useBbContext,
   useBbNavigate,
   useRealtime,
   useRealtimeConnectionState,
   useRpc,
+  useSettings,
   type ExperimentalBadge,
   type ExperimentalMessageMetadataProps,
   type PluginMessageDirectiveProps,
@@ -32,6 +34,7 @@ import {
   type ReplyInput,
 } from "./contract";
 import { AutomatedThreadsDialog } from "./components/automated-threads-dialog";
+import { BesideThreadList, type BesideCollapse } from "./components/beside-thread-list";
 import { BotEditorDialog, type BotEditorTarget } from "./components/bot-editor-dialog";
 import { BotIcon } from "./components/bot-icon";
 import { InboxPage } from "./components/inbox-page";
@@ -998,7 +1001,14 @@ function BotGroupRow({
   );
 }
 
-function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
+function ProjectBotsSidebar({
+  activeThreadId,
+  onNavigate,
+  beside,
+}: Pick<PluginThreadListProps, "activeThreadId" | "onNavigate"> & {
+  /** Set when shown above BB's thread list instead of as the thread list. */
+  beside?: BesideCollapse;
+}) {
   const sidebar = experimental_useSidebarThreads();
   const sidebarNav = experimental_useSidebarNavigation();
   const inboxStore = useInboxStore();
@@ -1468,10 +1478,26 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
 
   return (
     <TooltipProvider>
-      <div className="project-bots-sidebar flex h-full flex-col overflow-hidden">
+      <div
+        className={`project-bots-sidebar flex flex-col overflow-hidden ${beside ? "min-h-0" : "h-full"}`}
+        data-project-bots-list={beside ? undefined : ""}
+        data-collapsed={beside?.collapsed ? "" : undefined}
+      >
         <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-xs font-semibold tracking-wide text-foreground">Project Bots</span>
+            {beside ? (
+              <button
+                type="button"
+                aria-expanded={!beside.collapsed}
+                onClick={beside.onToggle}
+                className="flex min-w-0 items-center gap-1 text-xs font-semibold tracking-wide text-foreground"
+              >
+                <span className="truncate">Project Bots</span>
+                <span aria-hidden="true" className="text-muted-foreground">{beside.collapsed ? "▸" : "▾"}</span>
+              </button>
+            ) : (
+              <span className="truncate text-xs font-semibold tracking-wide text-foreground">Project Bots</span>
+            )}
             {unresolvedInboxCount > 0 ? (
               <button
                 type="button"
@@ -1668,8 +1694,8 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
           </div>
         </div>
 
-        {/* Collapsible Personal Chats */}
-        <div className="border-t border-border/60">
+        {/* Collapsible Personal Chats (BB's own list already has them when it is shown below) */}
+        {beside ? null : <div className="border-t border-border/60">
           <button
             type="button"
             className="flex w-full items-center justify-between px-3 py-1.5 text-[11px] font-medium text-muted-foreground hover:bg-accent/40 hover:text-foreground"
@@ -1698,7 +1724,7 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
               )}
             </div>
           ) : null}
-        </div>
+        </div>}
 
         {automatedDialogProjectId !== null ? (
           <AutomatedThreadsDialog
@@ -1762,6 +1788,19 @@ function ProjectBotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProp
         ) : null}
       </div>
     </TooltipProvider>
+  );
+}
+
+const stayOpen = () => {};
+
+function BotsBesideThreadList() {
+  const { values } = useSettings();
+  const { threadId } = useBbContext();
+  if (values?.showBesideThreadList !== true) return null;
+  return (
+    <BesideThreadList>
+      {(beside) => <ProjectBotsSidebar activeThreadId={threadId} onNavigate={stayOpen} beside={beside} />}
+    </BesideThreadList>
   );
 }
 
@@ -1990,5 +2029,9 @@ export default definePluginApp((app) => {
     title: "Project Bots",
     description: "Every project automatically gets a file-backed bot, plus unaffiliated coordinator bots.",
     component: ProjectBotsSidebar,
+  });
+  app.slots.experimental_appOverlay({
+    id: "project-bots-beside",
+    component: BotsBesideThreadList,
   });
 });
